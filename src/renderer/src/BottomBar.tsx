@@ -14,6 +14,7 @@ import SegmentCutpointButton from './components/SegmentCutpointButton';
 import SetCutpointButton from './components/SetCutpointButton';
 import ExportButton from './components/ExportButton';
 import DiscordExportButton from './components/DiscordExportButton';
+import PlaybackSpeedSelect from './components/PlaybackSpeedSelect';
 import ToggleExportConfirm from './components/ToggleExportConfirm';
 import CaptureFormatButton from './components/CaptureFormatButton';
 import Select from './components/Select';
@@ -271,7 +272,7 @@ function BottomBar({
   darkMode,
   toggleShowThumbnails, toggleWaveformMode, waveformMode, showThumbnails,
   outputPlaybackRate, setOutputPlaybackRate,
-  formatTimecode, parseTimecode, playbackRate,
+  formatTimecode, parseTimecode, playbackRate, setBasePlaybackRate,
   currentFrame, playbackMode, displayTime, fileDurationNonZero, getFrameCount,
 }: {
   zoom: number,
@@ -321,6 +322,7 @@ function BottomBar({
   formatTimecode: FormatTimecode,
   parseTimecode: ParseTimecode,
   playbackRate: number,
+  setBasePlaybackRate: (rate: number) => void,
   currentFrame: Frame | undefined,
   playbackMode: PlaybackMode | undefined,
   displayTime: number,
@@ -613,6 +615,10 @@ function BottomBar({
             onClick={cleanupFilesDialog}
             role="button"
           />
+        )}
+
+        {isFileOpened && (
+          <PlaybackSpeedSelect speed={playbackRate / outputPlaybackRate} onChange={setBasePlaybackRate} />
         )}
 
         {hasVideo && (
