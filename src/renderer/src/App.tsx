@@ -1071,6 +1071,19 @@ function App() {
     }, i18n.t('Unable to delete file'));
   }, [batchListRemoveFile, clearSegments, filePath, previewFilePath, projectFileSavePath, resetState, setWorking, withErrorHandling]);
 
+  // Broccocut: "Delete original" in the export finished dialog closes the file and trashes the source,
+  // its project file and any generated preview file. Missing files are skipped, so they don't trigger
+  // the "unable to move to trash" prompt.
+  const deleteOriginalAfterExport = useCallback(async () => {
+    if (workingRef.current) return;
+    try {
+      const trashProjectFile = projectFileSavePath != null && await mainApi.pathExists(projectFileSavePath);
+      await cleanupFiles({ closeFile: true, trashSourceFile: true, trashProjectFile, trashTmpFiles: true, askForCleanup: false });
+    } finally {
+      setWorking(undefined);
+    }
+  }, [cleanupFiles, projectFileSavePath, setWorking, workingRef]);
+
   const askForCleanupChoices = useCallback(async () => {
     const trashResponse = await openCleanupFilesDialog(cleanupChoices);
     if (trashResponse != null) setCleanupChoices(trashResponse); // Store for next time, if not canceled
@@ -1251,7 +1264,8 @@ function App() {
       invariant(revealPath != null);
       if (!hideAllNotifications) {
         showOsNotification(i18n.t('Export finished'));
-        openCutFinishedDialog({ filePath: revealPath, warnings: [...warnings], notices: [...notices] });
+        // If cleanup already ran after export, the source is gone, so there is nothing to delete
+        openCutFinishedDialog({ filePath: revealPath, warnings: [...warnings], notices: [...notices], onDeleteOriginal: cleanupChoices.cleanupAfterExport ? undefined : deleteOriginalAfterExport });
       }
 
       setExportCount((c) => c + 1);
@@ -1294,7 +1308,7 @@ function App() {
       setWorking(undefined);
       setProgress(undefined);
     }
-  }, [filePath, numStreamsToCopy, haveInvalidSegs, workingRef, setWorking, segmentsToChaptersOnly, cutFileTemplateOrDefault, generateCutFileNames, cutMultiple, outputDir, customOutDir, fileFormat, fileDuration, isRotationSet, effectiveRotation, copyFileStreams, allFilesMeta, keyframeCut, segmentsToExport, shortestFlag, ffmpegExperimental, preserveMetadata, preserveMetadataOnMerge, preserveMovData, preserveChapters, movFastStart, avoidNegativeTs, paramsByFile, detectedFps, willMerge, enableOverwriteOutput, exportConfirmEnabled, mainFileFormat, mainStreams, exportExtraStreams, areWeCutting, simpleMode, prefersReducedMotion, cleanupChoices, hideAllNotifications, segmentsOrInverse.selected, t, cutMergedFileTemplateOrDefault, segmentsToChapters, invertCutSegments, generateCutMergedFileNames, concatCutSegments, autoDeleteMergedSegments, tryDeleteFiles, nonCopiedExtraStreams, extractStreams, askForCleanupChoices, cleanupFiles, showOsNotification, openCutFinishedDialog, handleExportFailed]);
+  }, [filePath, numStreamsToCopy, haveInvalidSegs, workingRef, setWorking, segmentsToChaptersOnly, cutFileTemplateOrDefault, generateCutFileNames, cutMultiple, outputDir, customOutDir, fileFormat, fileDuration, isRotationSet, effectiveRotation, copyFileStreams, allFilesMeta, keyframeCut, segmentsToExport, shortestFlag, ffmpegExperimental, preserveMetadata, preserveMetadataOnMerge, preserveMovData, preserveChapters, movFastStart, avoidNegativeTs, paramsByFile, detectedFps, willMerge, enableOverwriteOutput, exportConfirmEnabled, mainFileFormat, mainStreams, exportExtraStreams, areWeCutting, simpleMode, prefersReducedMotion, cleanupChoices, hideAllNotifications, segmentsOrInverse.selected, t, cutMergedFileTemplateOrDefault, segmentsToChapters, invertCutSegments, generateCutMergedFileNames, concatCutSegments, autoDeleteMergedSegments, tryDeleteFiles, nonCopiedExtraStreams, extractStreams, askForCleanupChoices, cleanupFiles, showOsNotification, openCutFinishedDialog, handleExportFailed, deleteOriginalAfterExport]);
 
   const onExportPress = useCallback(async () => {
     if (!filePath) return;
@@ -1370,7 +1384,7 @@ function App() {
       invariant(revealPath != null);
       if (!hideAllNotifications) {
         showOsNotification(i18n.t('Export finished'));
-        openExportFinishedDialog({ filePath: revealPath, children: <DiscordExportResult files={files} skippedPaths={skippedPaths} sizeLimitMb={discordExport.sizeLimitMb} /> });
+        openExportFinishedDialog({ filePath: revealPath, onDeleteOriginal: deleteOriginalAfterExport, children: <DiscordExportResult files={files} skippedPaths={skippedPaths} sizeLimitMb={discordExport.sizeLimitMb} /> });
       }
 
       setExportCount((c) => c + 1);
@@ -1398,7 +1412,7 @@ function App() {
       setWorking(undefined);
       setProgress(undefined);
     }
-  }, [allUserSettings.settings, appendFfmpegCommandLog, customOutDir, cutFileTemplateOrDefault, cutMergedFileTemplateOrDefault, discordEncodeParams, discordOutputs, enableOverwriteOutput, filePath, generateCutFileNames, generateCutMergedFileNames, handleExportFailed, haveInvalidSegs, hideAllNotifications, openExportFinishedDialog, outputDir, setWorking, showOsNotification, willMerge, workingRef]);
+  }, [allUserSettings.settings, appendFfmpegCommandLog, customOutDir, deleteOriginalAfterExport, cutFileTemplateOrDefault, cutMergedFileTemplateOrDefault, discordEncodeParams, discordOutputs, enableOverwriteOutput, filePath, generateCutFileNames, generateCutMergedFileNames, handleExportFailed, haveInvalidSegs, hideAllNotifications, openExportFinishedDialog, outputDir, setWorking, showOsNotification, willMerge, workingRef]);
 
   const captureSnapshot = useCallback(async () => {
     if (!filePath || workingRef.current) return;

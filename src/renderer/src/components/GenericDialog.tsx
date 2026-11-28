@@ -2,7 +2,7 @@ import type { FormEventHandler, MouseEventHandler, ReactNode } from 'react';
 import React, { useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import invariant from 'tiny-invariant';
-import { FaCheckCircle, FaInfoCircle } from 'react-icons/fa';
+import { FaCheckCircle, FaInfoCircle, FaTrashAlt } from 'react-icons/fa';
 import { TextField } from '@radix-ui/themes';
 
 import * as Dialog from './Dialog';
@@ -135,18 +135,26 @@ export function useDialog() {
     });
   }), [showGenericDialog, t]);
 
-  const openExportFinishedDialog = useCallback(async ({ filePath, children, width }: {
+  const openExportFinishedDialog = useCallback(async ({ filePath, children, width, onDeleteOriginal }: {
     filePath: string,
     children: ReactNode,
     width?: string,
+    // Broccocut: offers a button to close the source file and trash it
+    onDeleteOriginal?: (() => void) | undefined,
   }) => {
-    const response = await new Promise<boolean>((resolve) => {
+    const response = await new Promise<'show' | 'deleteOriginal' | undefined>((resolve) => {
       function ExportFinishedDialog() {
         const { onOpenChange } = useGenericDialogContext();
 
         const handleConfirmClick = useCallback<MouseEventHandler<HTMLButtonElement>>((e) => {
           e.preventDefault();
-          resolve(true);
+          resolve('show');
+          onOpenChange(false);
+        }, [onOpenChange]);
+
+        const handleDeleteOriginalClick = useCallback<MouseEventHandler<HTMLButtonElement>>((e) => {
+          e.preventDefault();
+          resolve('deleteOriginal');
           onOpenChange(false);
         }, [onOpenChange]);
 
@@ -161,6 +169,13 @@ export function useDialog() {
                 <DialogButton>{t('Close')}</DialogButton>
               </Dialog.Close>
 
+              {onDeleteOriginal != null && (
+                <DialogButton onClick={handleDeleteOriginalClick} title={t('Close the file and move the original video and its project file to the trash')}>
+                  {/* ButtonRow can be right-to-left, which would put the icon after the text */}
+                  <span style={{ direction: 'ltr', display: 'inline-flex', alignItems: 'center', gap: '.4em' }}><FaTrashAlt />{t('Delete original')}</span>
+                </DialogButton>
+              )}
+
               <DialogButton primary onClick={handleConfirmClick}>{t('Show')}</DialogButton>
             </Dialog.ButtonRow>
           </Dialog.Content>
@@ -169,22 +184,25 @@ export function useDialog() {
 
       showGenericDialog({
         render: () => <ExportFinishedDialog />,
-        onClose: () => resolve(false),
+        onClose: () => resolve(undefined),
       });
     });
 
-    if (response) {
+    if (response === 'show') {
       showItemInFolder(filePath);
+    } else if (response === 'deleteOriginal') {
+      onDeleteOriginal?.();
     }
   }, [showGenericDialog, t]);
 
-  const openCutFinishedDialog = useCallback(async ({ filePath, warnings, notices }: { filePath: string, warnings: string[], notices: string[] }) => {
+  const openCutFinishedDialog = useCallback(async ({ filePath, warnings, notices, onDeleteOriginal }: { filePath: string, warnings: string[], notices: string[], onDeleteOriginal?: (() => void) | undefined }) => {
     const hasWarnings = warnings.length > 0;
 
     // https://github.com/mifi/lossless-cut/issues/2048
     await openExportFinishedDialog({
       filePath,
       width: '60em',
+      onDeleteOriginal,
       children: (
         <UnorderedList>
           <ListItem icon={<FaCheckCircle />} iconColor={hasWarnings ? warningColor : saveColor} style={{ fontWeight: 'bold' }}>{hasWarnings ? t('Export finished with warning(s)', { count: warnings.length }) : t('Export is done!')}</ListItem>
