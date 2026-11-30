@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactEventHandler, FocusEventHandler, DragEventHandler } from 'react';
 import { memo, useEffect, useState, useCallback, useRef, useMemo } from 'react';
-import { FaRegTimesCircle } from 'react-icons/fa';
+import { FaForward, FaRegTimesCircle } from 'react-icons/fa';
 import { MdRotate90DegreesCcw } from 'react-icons/md';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import i18n from 'i18next';
@@ -40,6 +40,7 @@ import Timeline from './Timeline';
 import BottomBar from './BottomBar';
 import ExportConfirm from './components/ExportConfirm';
 import DiscordExportDialog, { DiscordExportResult } from './components/DiscordExportDialog';
+import useHoldToSpeedUp from './hooks/useHoldToSpeedUp';
 import { getDiscordFileName, runDiscordExport } from './discordExport';
 import ValueTuners from './components/ValueTuners';
 import VolumeControl from './components/VolumeControl';
@@ -306,6 +307,8 @@ function App() {
   useEffect(() => {
     if (videoRef.current) videoRef.current.volume = playbackVolume;
   }, [playbackVolume, videoRef]);
+
+  const { holdRate, holdHandlers } = useHoldToSpeedUp({ videoRef, playingRef, setPlaybackRate });
 
   const mainStreams = useMemo(() => mainFileMeta?.ffprobeMeta.streams ?? [], [mainFileMeta?.ffprobeMeta.streams]);
   const mainFileFormat = useMemo(() => mainFileMeta?.ffprobeMeta.format, [mainFileMeta?.ffprobeMeta.format]);
@@ -2724,7 +2727,16 @@ function App() {
                   <div style={{ position: 'relative', flexGrow: 1, overflow: 'hidden' }} ref={videoContainerRef}>
                     {!isFileOpened && <NoFileLoaded currentCutSeg={currentCutSeg} onClick={openFilesDialog} keyBindingByAction={keyBindingByAction} />}
 
-                    <div className="no-user-select" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, visibility: !isFileOpened || !hasVideo || bigWaveformEnabled ? 'hidden' : undefined }} onWheel={onTimelineWheel}>
+                    <div
+                      className="no-user-select"
+                      style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, visibility: !isFileOpened || !hasVideo || bigWaveformEnabled ? 'hidden' : undefined }}
+                      onWheel={onTimelineWheel}
+                      onPointerDown={holdHandlers.onPointerDown}
+                      onPointerUp={holdHandlers.onPointerUp}
+                      onPointerLeave={holdHandlers.onPointerLeave}
+                      onPointerCancel={holdHandlers.onPointerCancel}
+                      onClickCapture={holdHandlers.onClickCapture}
+                    >
                       {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
                       <video
                         className={styles['video']}
@@ -2750,6 +2762,12 @@ function App() {
 
                       {filePath != null && compatPlayerEnabled && <MediaSourcePlayer rotate={effectiveRotation} filePath={filePath} videoStream={activeVideoStream} audioStreams={activeAudioStreams} masterVideoRef={videoRef} mediaSourceQuality={mediaSourceQuality} ffmpegHwaccel={ffmpegHwaccel} leftToBothAudioStreamIndex={leftToBothAudioStreamIndex} nativeVideoPreview={nativeVideoPreview} onReady={onPreviewReady} />}
                     </div>
+
+                    {holdRate != null && (
+                      <div className={styles['holdSpeedBadge']}>
+                        {Number(holdRate.toFixed(2))}x <FaForward />
+                      </div>
+                    )}
 
                     {bigWaveformEnabled && <BigWaveform waveforms={waveforms} relevantTime={relevantTime} playing={playing} fileDurationNonZero={fileDurationNonZero} zoom={zoomUnrounded} seekRel={seekRel} darkMode={darkMode} />}
 

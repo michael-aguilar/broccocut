@@ -11,3 +11,21 @@ video.video::cue {
 video.video::-webkit-media-text-track-display {
   overflow: visible !important;
 }
+
+/* Broccocut: shown while holding the mouse on the video to play faster */
+.holdSpeedBadge {
+  position: absolute;
+  top: 1em;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: .4em;
+  padding: .3em .9em;
+  border-radius: var(--brocco-radius-pill);
+  background: var(--black-a9);
+  color: white;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  pointer-events: none;
+}
