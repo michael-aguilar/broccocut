@@ -4,6 +4,7 @@ import sum from 'lodash/sum';
 
 import type { FFprobeStream } from '../../common/ffprobe';
 import type { DiscordExportSettings, FfmpegHwAccel } from '../../common/types';
+import type { BsfCropParams } from './types';
 import { formatFfmpegNumber, getHwaccelArgs } from '../../common/util';
 import { runFfmpeg, runFfmpegWithProgress } from './ffmpeg';
 import { maybeMkDeepOutDir } from './hooks/useFfmpegOperations';
@@ -41,6 +42,8 @@ export interface DiscordEncodeParams {
   /** Same as the player's "left channel to both" option, e.g. for a mic recorded only in the left channel */
   leftToBothAudioStreamIndex: number | undefined,
   rotation: number | undefined,
+  /** Pixels to remove from each edge, as set with the crop tool. Only applied to unrotated video. */
+  crop?: BsfCropParams | undefined,
   ffmpegHwaccel: FfmpegHwAccel,
   settings: Pick<DiscordExportSettings, 'quality' | 'resolution'>,
 }
@@ -51,7 +54,15 @@ function getScaleFilter(shortSide: number | undefined) {
   return `scale=w='trunc(iw*${factor}/2)*2':h='trunc(ih*${factor}/2)*2'`;
 }
 
-export function getDiscordFfmpegArgs({ filePath, videoStream, audioStreams, leftToBothAudioStreamIndex, rotation, ffmpegHwaccel, settings, ranges, outputArgs }: DiscordEncodeParams & {
+function getCropFilter(crop: BsfCropParams | undefined, rotation: number | undefined) {
+  // ffmpeg rotates before filtering, and the crop is in unrotated pixels, so skip it for rotated video
+  if (crop == null || (rotation != null && rotation % 360 !== 0)) return undefined;
+  const { left, right, top, bottom } = crop;
+  if (left + right + top + bottom === 0) return undefined;
+  return `crop=w=iw-${left + right}:h=ih-${top + bottom}:x=${left}:y=${top}`;
+}
+
+export function getDiscordFfmpegArgs({ filePath, videoStream, audioStreams, leftToBothAudioStreamIndex, rotation, crop, ffmpegHwaccel, settings, ranges, outputArgs }: DiscordEncodeParams & {
   ranges: DiscordRange[],
   outputArgs: string[],
 }) {
@@ -70,9 +81,10 @@ export function getDiscordFfmpegArgs({ filePath, videoStream, audioStreams, left
 
   const filters: string[] = [];
   const concatInputs: string[] = [];
+  const cropFilter = getCropFilter(crop, rotation);
   ranges.forEach((_range, i) => {
     if (hasVideo) {
-      filters.push(`[${i}:${videoStream.index}]${getScaleFilter(shortSide)},format=yuv420p,setsar=1[v${i}]`);
+      filters.push(`[${i}:${videoStream.index}]${cropFilter != null ? `${cropFilter},` : ''}${getScaleFilter(shortSide)},format=yuv420p,setsar=1[v${i}]`);
       concatInputs.push(`[v${i}]`);
     }
     if (hasAudio) {

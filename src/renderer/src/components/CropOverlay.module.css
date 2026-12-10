@@ -1,0 +1,104 @@
+.container {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.container[data-editing="true"] {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+/* The huge shadow dims everything outside the crop */
+.box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid rgb(255 255 255 / .6);
+  box-shadow: 0 0 0 100vmax rgb(0 0 0 / .55);
+}
+
+.container[data-editing="true"] .box {
+  border: 2px solid white;
+  cursor: move;
+}
+
+.thirds {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(to right, transparent calc(100% / 3 - .5px), rgb(255 255 255 / .35) calc(100% / 3 - .5px), rgb(255 255 255 / .35) calc(100% / 3 + .5px), transparent calc(100% / 3 + .5px), transparent calc(200% / 3 - .5px), rgb(255 255 255 / .35) calc(200% / 3 - .5px), rgb(255 255 255 / .35) calc(200% / 3 + .5px), transparent calc(200% / 3 + .5px)),
+    linear-gradient(to bottom, transparent calc(100% / 3 - .5px), rgb(255 255 255 / .35) calc(100% / 3 - .5px), rgb(255 255 255 / .35) calc(100% / 3 + .5px), transparent calc(100% / 3 + .5px), transparent calc(200% / 3 - .5px), rgb(255 255 255 / .35) calc(200% / 3 - .5px), rgb(255 255 255 / .35) calc(200% / 3 + .5px), transparent calc(200% / 3 + .5px));
+}
+
+.handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -7px 0 0 -7px;
+  background: white;
+  border: 1px solid rgb(0 0 0 / .5);
+  border-radius: 2px;
+}
+
+.handle[data-handle="nw"] { left: 0; top: 0; cursor: nwse-resize; }
+.handle[data-handle="n"] { left: 50%; top: 0; cursor: ns-resize; }
+.handle[data-handle="ne"] { left: 100%; top: 0; cursor: nesw-resize; }
+.handle[data-handle="e"] { left: 100%; top: 50%; cursor: ew-resize; }
+.handle[data-handle="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
+.handle[data-handle="s"] { left: 50%; top: 100%; cursor: ns-resize; }
+.handle[data-handle="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
+.handle[data-handle="w"] { left: 0; top: 50%; cursor: ew-resize; }
+
+.toolbar {
+  position: absolute;
+  top: .8em;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: .5em;
+  padding: .3em .4em .3em .9em;
+  border-radius: var(--brocco-radius-pill);
+  background: var(--black-a10);
+  color: white;
+  font-family: var(--brocco-font-ui);
+  cursor: default;
+  white-space: nowrap;
+}
+
+.size {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  margin-right: .3em;
+}
+
+.button {
+  appearance: none;
+  font: inherit;
+  font-weight: 600;
+  font-size: .85em;
+  padding: .3em .9em;
+  border-radius: var(--brocco-radius-pill);
+  border: 1px solid rgb(255 255 255 / .4);
+  background: transparent;
+  color: white;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: rgb(255 255 255 / .15);
+}
+
+.button[data-primary] {
+  background: var(--accent-surface);
+  color: var(--accent-ink);
+  border-color: transparent;
+}
+
+.button:focus-visible {
+  outline: var(--brocco-focus-width) solid var(--focus-ring);
+  outline-offset: 2px;
+}

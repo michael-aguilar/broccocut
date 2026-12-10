@@ -41,6 +41,7 @@ import BottomBar from './BottomBar';
 import ExportConfirm from './components/ExportConfirm';
 import DiscordExportDialog, { DiscordExportResult } from './components/DiscordExportDialog';
 import useHoldToSpeedUp from './hooks/useHoldToSpeedUp';
+import CropOverlay, { hasDisplayRotation, isCropActive } from './components/CropOverlay';
 import { getDiscordFileName, runDiscordExport } from './discordExport';
 import ValueTuners from './components/ValueTuners';
 import VolumeControl from './components/VolumeControl';
@@ -100,7 +101,7 @@ import { generateCutFileNames as generateCutFileNamesRaw, generateCutMergedFileN
 import { rightBarWidth, leftBarWidth, ffmpegExtractWindow, zoomMax } from './util/constants';
 import BigWaveform from './components/BigWaveform';
 
-import type { BatchFile, Chapter, EdlExportType, EdlFileType, EdlImportType, FfmpegCommandLog, FilesMeta, FileStats, ParamsByFile, PlaybackMode, SegmentBase, SegmentColorIndex, SegmentTags, StateSegment, TunerType } from './types';
+import type { BatchFile, BsfCropParams, Chapter, EdlExportType, EdlFileType, EdlImportType, FfmpegCommandLog, FilesMeta, FileStats, ParamsByFile, PlaybackMode, SegmentBase, SegmentColorIndex, SegmentTags, StateSegment, TunerType } from './types';
 import { goToTimecodeDirectArgsSchema, openFilesActionArgsSchema } from './types';
 import type { CaptureFormat, KeyboardAction, ApiActionRequest } from '../../common/types.js';
 import type { FFprobeChapter, FFprobeStream } from '../../common/ffprobe.js';
@@ -333,6 +334,13 @@ function App() {
   // 360 means we don't modify rotation gtrgt
   const isRotationSet = rotation !== 360;
   const effectiveRotation = useMemo(() => (isRotationSet ? rotation : (activeVideoStream?.tags?.rotate ? parseInt(activeVideoStream.tags.rotate, 10) : undefined)), [isRotationSet, activeVideoStream, rotation]);
+
+  // Broccocut: freeform crop of the main video stream, stored as its lossless crop params (see CropOverlay)
+  // editing is tied to the file it started on, so opening another file ends it
+  const [cropEditingPath, setCropEditingPath] = useState<string>();
+  const cropEditing = filePath != null && cropEditingPath === filePath;
+  const cropAllowed = mainVideoStream?.width != null && mainVideoStream.height != null && !isRotationSet && !hasDisplayRotation(mainVideoStream);
+  const mainVideoCrop = filePath != null && mainVideoStream != null ? paramsByFile.get(filePath)?.paramsByStream.get(mainVideoStream.index)?.crop : undefined;
 
   const zoomAbs = useCallback((fn: (v: number) => number) => setZoom((z) => Math.min(Math.max(fn(z), 1), zoomMax)), []);
   const zoomRel = useCallback((rel: number) => zoomAbs((z) => z + (rel * (1 + (z / 10)))), [zoomAbs]);
@@ -1316,13 +1324,23 @@ function App() {
   const onExportPress = useCallback(async () => {
     if (!filePath) return;
 
+    // Broccocut: the lossless crop only works for H.264/HEVC, so don't silently export the full frame
+    if (isCropActive(mainVideoCrop) && !['h264', 'hevc'].includes(mainVideoStream?.codec_name ?? '')) {
+      const exportAnyway = await confirmDialog({
+        title: i18n.t('Crop needs re-encoding'),
+        description: i18n.t('This video\'s codec can\'t be cropped losslessly, so Export will keep the full frame. Use Discord export to get the cropped video.'),
+        confirmButtonText: i18n.t('Export full frame'),
+      });
+      if (!exportAnyway) return;
+    }
+
     if (!exportConfirmEnabled || exportConfirmOpen) {
       await onExportConfirm();
     } else {
       setExportConfirmOpen(true);
       setStreamsSelectorShown(false);
     }
-  }, [filePath, exportConfirmEnabled, exportConfirmOpen, onExportConfirm]);
+  }, [filePath, mainVideoCrop, mainVideoStream?.codec_name, exportConfirmEnabled, exportConfirmOpen, onExportConfirm, confirmDialog]);
 
   // Broccocut: re-encoded export for Discord, see discordExport.ts
   const [discordExportOpen, setDiscordExportOpen] = useState(false);
@@ -1347,12 +1365,13 @@ function App() {
     return {
       filePath,
       videoStream: videoStream && { index: videoStream.index },
+      crop: cropAllowed && videoStream?.index === mainVideoStream?.index && isCropActive(mainVideoCrop) ? mainVideoCrop : undefined,
       audioStreams: enabledAudioStreams.map(({ index }) => ({ index })),
       leftToBothAudioStreamIndex,
       rotation: isRotationSet ? effectiveRotation : undefined,
       ffmpegHwaccel,
     };
-  }, [effectiveRotation, ffmpegHwaccel, filePath, isRotationSet, leftToBothAudioStreamIndex, mainCopiedStreams]);
+  }, [cropAllowed, effectiveRotation, ffmpegHwaccel, filePath, isRotationSet, leftToBothAudioStreamIndex, mainCopiedStreams, mainVideoCrop, mainVideoStream?.index]);
 
   const onDiscordExportConfirm = useCallback(async () => {
     invariant(filePath != null && outputDir != null);
@@ -1950,6 +1969,16 @@ function App() {
     invariant(params != null);
     setter(params);
   })), [setParamsByFile]);
+
+  const setMainVideoCrop = useCallback((crop: BsfCropParams | undefined) => {
+    if (filePath == null || mainVideoStream == null) return;
+    updateStreamParams(filePath, mainVideoStream.index, (params) => {
+      // eslint-disable-next-line no-param-reassign
+      params.crop = crop;
+    });
+  }, [filePath, mainVideoStream, updateStreamParams]);
+
+  const toggleCropEditing = useCallback(() => setCropEditingPath((path) => (path != null && path === filePath ? undefined : filePath)), [filePath]);
 
   const captureSnapshotAsCoverArt = useCallback(async () => {
     if (!filePath) return;
@@ -2763,6 +2792,10 @@ function App() {
                       {filePath != null && compatPlayerEnabled && <MediaSourcePlayer rotate={effectiveRotation} filePath={filePath} videoStream={activeVideoStream} audioStreams={activeAudioStreams} masterVideoRef={videoRef} mediaSourceQuality={mediaSourceQuality} ffmpegHwaccel={ffmpegHwaccel} leftToBothAudioStreamIndex={leftToBothAudioStreamIndex} nativeVideoPreview={nativeVideoPreview} onReady={onPreviewReady} />}
                     </div>
 
+                    {isFileOpened && hasVideo && !bigWaveformEnabled && cropAllowed && (
+                      <CropOverlay videoWidth={mainVideoStream.width!} videoHeight={mainVideoStream.height!} crop={mainVideoCrop} editing={cropEditing} onChange={setMainVideoCrop} onDone={toggleCropEditing} />
+                    )}
+
                     {holdRate != null && (
                       <div className={styles['holdSpeedBadge']}>
                         {Number(holdRate.toFixed(2))}x <FaForward />
@@ -2913,6 +2946,10 @@ function App() {
                     onExportPress={onExportPress}
                     onDiscordExportPress={onDiscordExportPress}
                     setBasePlaybackRate={setBasePlaybackRate}
+                    cropAllowed={cropAllowed}
+                    cropActive={isCropActive(mainVideoCrop)}
+                    cropEditing={cropEditing}
+                    onCropClick={toggleCropEditing}
                     segmentsToExport={segmentsToExport}
                     seekAbs={seekAbs}
                     currentSegIndexSafe={currentSegIndexSafe}

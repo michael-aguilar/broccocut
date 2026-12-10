@@ -1,7 +1,7 @@
 import type { CSSProperties, ClipboardEvent, Dispatch, FormEvent, SetStateAction } from 'react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { MdRotate90DegreesCcw } from 'react-icons/md';
+import { MdCrop, MdRotate90DegreesCcw } from 'react-icons/md';
 import { useTranslation } from 'react-i18next';
 import { IoIosCamera, IoMdKey, IoMdSpeedometer } from 'react-icons/io';
 import { FaYinYang, FaTrashAlt, FaStepBackward, FaStepForward, FaCaretLeft, FaCaretRight, FaPause, FaPlay, FaImages, FaKey, FaExclamationTriangle } from 'react-icons/fa';
@@ -273,6 +273,7 @@ function BottomBar({
   toggleShowThumbnails, toggleWaveformMode, waveformMode, showThumbnails,
   outputPlaybackRate, setOutputPlaybackRate,
   formatTimecode, parseTimecode, playbackRate, setBasePlaybackRate,
+  cropAllowed, cropActive, cropEditing, onCropClick,
   currentFrame, playbackMode, displayTime, fileDurationNonZero, getFrameCount,
 }: {
   zoom: number,
@@ -323,6 +324,10 @@ function BottomBar({
   parseTimecode: ParseTimecode,
   playbackRate: number,
   setBasePlaybackRate: (rate: number) => void,
+  cropAllowed: boolean,
+  cropActive: boolean,
+  cropEditing: boolean,
+  onCropClick: () => void,
   currentFrame: Frame | undefined,
   playbackMode: PlaybackMode | undefined,
   displayTime: number,
@@ -614,6 +619,16 @@ function BottomBar({
             style={{ fontSize: '1em', color: dangerColor }}
             onClick={cleanupFilesDialog}
             role="button"
+          />
+        )}
+
+        {isFileOpened && hasVideo && (
+          <MdCrop
+            role="button"
+            aria-pressed={cropEditing}
+            title={cropAllowed ? t('Crop video') : t('Cropping rotated videos is not supported')}
+            style={{ fontSize: '1.6em', verticalAlign: 'middle', flexShrink: 0, opacity: cropAllowed ? undefined : 0.4, color: cropActive || cropEditing ? primaryTextColor : undefined }}
+            onClick={cropAllowed ? onCropClick : undefined}
           />
         )}
 

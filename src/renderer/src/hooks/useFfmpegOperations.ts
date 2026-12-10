@@ -15,6 +15,7 @@ import { deleteDispositionValue, type AllFilesMeta, type Chapter, type CopyfileS
 import type { LossyMode } from '../../../main';
 import { UserFacingError } from '../../errors';
 import mainApi from '../mainApi';
+import { getEffectiveBitstreamCrop } from '../bitstreamCrop';
 import { formatFfmpegNumber, getFixChannelLayoutFilter, getHwaccelArgs, hasCustomChannelLayout } from '../../../common/util';
 
 const { join, resolve, dirname } = window.require('node:path');
@@ -360,6 +361,18 @@ function useFfmpegOperations({ filePath, treatInputFileModifiedTimeAsStart, trea
 
     const mapStreamsArgs = getMapStreamsArgs({ copyFileStreams: copyFileStreamsFiltered, allFilesMeta, outFormat, needFlac: areWeCutting });
 
+    // Broccocut: crops must include the padding crop already in the stream header (see bitstreamCrop.ts)
+    const effectiveCrops = new Map<string, Awaited<ReturnType<typeof getEffectiveBitstreamCrop>>>();
+    for (const [fileId, { paramsByStream }] of paramsByFile.entries()) {
+      for (const [streamId, { crop }] of paramsByStream.entries()) {
+        const codecName = allFilesMeta[fileId]?.streams.find((st) => st.index === streamId)?.codec_name;
+        if (crop != null && (codecName === 'h264' || codecName === 'hevc') && (crop.left > 0 || crop.right > 0 || crop.top > 0 || crop.bottom > 0)) {
+          // eslint-disable-next-line no-await-in-loop
+          effectiveCrops.set(`${fileId}:${streamId}`, await getEffectiveBitstreamCrop(fileId, streamId, codecName, crop));
+        }
+      }
+    }
+
     const customParamsArgs = (() => {
       const ret: string[] = [];
       for (const [fileId, { paramsByStream }] of paramsByFile.entries()) {
@@ -383,7 +396,7 @@ function useFfmpegOperations({ filePath, treatInputFileModifiedTimeAsStart, trea
 
             // Lossless crop via codec bitstream metadata (#643)
             if (streamParams.crop) {
-              const { left, right, top, bottom } = streamParams.crop;
+              const { left, right, top, bottom } = effectiveCrops.get(`${fileId}:${streamId}`) ?? streamParams.crop;
               if (left > 0 || right > 0 || top > 0 || bottom > 0) {
                 // Look up codec_name from allFilesMeta to determine the correct bitstream filter
                 const streamInfo = getStream();
