@@ -16,6 +16,11 @@ export interface DiscordExportSettings {
   sizeLimitMb: number,
 }
 
+export interface WarudoOverlaySettings {
+  visible: boolean,
+  placement: { centerX: number, bottom: number, height: number } | null,
+}
+
 /**
  * The parts of an audio stream's ffprobe data needed to decide whether its channel layout
  * has to be fixed up before ffmpeg can resample or downmix it. See `getFixChannelLayoutFilter`.
@@ -125,6 +130,7 @@ export interface Config {
   reducedMotion: 'always' | 'never' | 'user',
   ffmpegHwaccel: FfmpegHwAccel,
   discordExport: DiscordExportSettings,
+  warudoOverlay: WarudoOverlaySettings,
 }
 
 export interface ApiActionRequest {

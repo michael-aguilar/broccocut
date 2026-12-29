@@ -113,6 +113,7 @@ function renderGenericNotice(notice: GenericNotice) {
 const rightIconStyle: CSSProperties = { fontSize: '1.2em', verticalAlign: 'middle' };
 
 function ExportConfirm({
+  pairedWarudo,
   areWeCutting,
   segmentsToExport,
   willMerge,
@@ -142,6 +143,7 @@ function ExportConfirm({
   neighbouringKeyFrames,
   findNearestKeyFrameTime,
 } : {
+  pairedWarudo: boolean,
   areWeCutting: boolean,
   segmentsToExport: SegmentToExport[],
   willMerge: boolean,
@@ -367,6 +369,7 @@ function ExportConfirm({
         </>
       )}
     >
+      {pairedWarudo && <Notice notice={{ text: t('Warudo will be cut separately and saved as a transparent MOV beside each video.') }} />}
       <table className={styles['options']}>
         <tbody>
           {notices.generic.map((notice) => renderGenericNotice(notice))}

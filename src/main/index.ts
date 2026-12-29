@@ -38,6 +38,7 @@ import './i18n.js';
 import type { ApiActionRequest } from '../common/types.js';
 import * as ffmpeg from './ffmpeg.js';
 import * as compatPlayer from './compatPlayer.js';
+import { closeWarudoPreview, readWarudoFrame, stopWarudoPreview } from './warudoPreview.js';
 import { downloadMediaUrl } from './ffmpeg.js';
 import { hasDisabledNetworking, setDisableNetworking } from './networking.js';
 
@@ -177,6 +178,11 @@ function createWindow() {
 
   remote.enable(mainWindow.webContents);
 
+  mainWindow.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument) closeWarudoPreview();
+  });
+  mainWindow.webContents.on('render-process-gone', closeWarudoPreview);
+
   attachContextMenu(mainWindow);
 
   if (isDev) mainWindow.loadURL('http://localhost:3001');
@@ -188,6 +194,7 @@ function createWindow() {
 
   // Emitted when the window is closed.
   mainWindow.on('closed', () => {
+    closeWarudoPreview();
     // Dereference the window object, usually you would store windows
     // in an array if your app supports multi windows, this is the time
     // when you should delete the corresponding element.
@@ -454,6 +461,8 @@ function sendOsNotification(options: NotificationConstructorOptions) {
 
 const remoteApi = {
   pathExists,
+  readWarudoFrame,
+  stopWarudoPreview,
   downloadMediaUrl,
   fileTypeFromFile,
   focusWindow,

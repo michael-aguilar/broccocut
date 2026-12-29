@@ -149,6 +149,13 @@ function DiscordExportDialog({ open, onOpenChange, outputs, encodeParams, onExpo
           </div>
 
           <div className={styles['estimate']}>
+            {encodeParams?.warudo != null && encodeParams.videoStream != null && (
+              <div className={styles['muted']}>
+                {encodeParams.audioStreams.length > 0
+                  ? t('Warudo overlay included. Audio comes from the selected tracks in the original clip.')
+                  : t('Warudo overlay included. The export is muted.')}
+              </div>
+            )}
             {renderEstimate()}
           </div>
 

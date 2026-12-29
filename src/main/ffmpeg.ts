@@ -12,6 +12,7 @@ import { app, clipboard, nativeImage } from 'electron';
 import { platform, arch, isWindows, isLinux } from './util.js';
 import type { AudioStreamInfo, CaptureFormat, FfmpegHwAccel } from '../common/types.js';
 import type { FFprobeFormat } from '../common/ffprobe.js';
+import { warudoAspect, warudoFps, type PlaybackWidth } from '../common/warudo.js';
 import isDev from './isDev.js';
 import logger from './logger.js';
 import { parseFfmpegProgressLine } from './progress.js';
@@ -757,6 +758,43 @@ export function createMediaSourceProcess({ path, videoStreamIndex, audioStreams,
   logger.info(getFfCommandLine('ffmpeg', args));
 
   return execa(getFfmpegPath(), args, getExecaOptions({ buffer: { stdout: false, stderr: true }, encoding: 'utf8' }));
+}
+
+function warudoInput(path: string, frame: number) {
+  return [
+    '-nostdin', '-loglevel', 'error', '-xerror', '-filter_threads', '1',
+    '-ss', formatFfmpegNumber(frame / warudoFps), '-threads', '2',
+    '-protocol_whitelist', 'file', '-f', 'mov', '-i', path,
+    '-map', '0:v:0', '-an', '-sn', '-dn',
+  ];
+}
+
+// One lossless frame carries its own dimensions. No probe, resize or
+// continuously running decoder is needed while the playhead is stopped.
+export function createWarudoStillProcess(path: string, frame: number, cancelSignal: AbortSignal) {
+  return execa(getFfmpegPath(), [
+    ...warudoInput(path, frame),
+    '-vf', `fps=${warudoFps},format=rgba`, '-frames:v', '1',
+    '-c:v', 'png', '-compression_level', '1', '-threads:v', '1', '-f', 'image2pipe', 'pipe:1',
+  ], getExecaBufferOptions({ cancelSignal, stdin: 'ignore', timeout: 10000, maxBuffer: 64 * 1024 * 1024 }));
+}
+
+export function createWarudoPreviewProcess(path: string, frame: number, width: PlaybackWidth, cancelSignal: AbortSignal) {
+  const height = width / warudoAspect;
+  const filters = [
+    `fps=${warudoFps}`,
+    `scale=${width}:${height}:force_original_aspect_ratio=decrease:reset_sar=1:flags=bicubic`,
+    'format=rgba',
+    `pad=${width}:${height}:(ow-iw)/2:oh-ih:color=black@0`,
+  ];
+  const args = [
+    ...warudoInput(path, frame), '-vf', filters.join(','),
+    '-threads:v', '1', '-pix_fmt', 'rgba', '-f', 'rawvideo', 'pipe:1',
+  ];
+  const process = execa(getFfmpegPath(), args, getExecaOptions({
+    cancelSignal, stdin: 'ignore', buffer: { stdout: false, stderr: true }, maxBuffer: 64 * 1024, encoding: 'utf8',
+  }));
+  return { process, frameSize: width * height * 4 };
 }
 
 export async function downloadMediaUrl(url: string, outPath: string) {

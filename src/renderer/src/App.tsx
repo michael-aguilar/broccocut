@@ -42,6 +42,9 @@ import ExportConfirm from './components/ExportConfirm';
 import DiscordExportDialog, { DiscordExportResult } from './components/DiscordExportDialog';
 import useHoldToSpeedUp from './hooks/useHoldToSpeedUp';
 import CropOverlay, { hasDisplayRotation, isCropActive } from './components/CropOverlay';
+import WarudoOverlay from './components/WarudoOverlay';
+import useWarudo from './hooks/useWarudo';
+import { exportWarudoCuts, type WarudoCutRange } from './warudoExport';
 import { getDiscordFileName, runDiscordExport } from './discordExport';
 import ValueTuners from './components/ValueTuners';
 import VolumeControl from './components/VolumeControl';
@@ -59,7 +62,7 @@ import { getSegColor } from './util/colors';
 import type {
   FileFfprobeMeta } from './ffmpeg';
 import {
-  getStreamFps, isCuttingStart, isCuttingEnd,
+  getStreamFps, isCuttingStart, isCuttingEnd, getDuration,
   readFileFfprobeMeta, getDefaultOutFormat,
   setCustomFfPath as ffmpegSetCustomFfPath,
   isIphoneHevc, isProblematicAvc1, tryMapChaptersToEdl,
@@ -334,6 +337,8 @@ function App() {
   // 360 means we don't modify rotation gtrgt
   const isRotationSet = rotation !== 360;
   const effectiveRotation = useMemo(() => (isRotationSet ? rotation : (activeVideoStream?.tags?.rotate ? parseInt(activeVideoStream.tags.rotate, 10) : undefined)), [isRotationSet, activeVideoStream, rotation]);
+  const swapAxes = Math.abs(effectiveRotation ?? 0) % 180 === 90;
+  const warudo = useWarudo(filePath, (swapAxes ? activeVideoStream?.height : activeVideoStream?.width) ?? 0, (swapAxes ? activeVideoStream?.width : activeVideoStream?.height) ?? 0, cacheBuster, allUserSettings);
 
   // Broccocut: freeform crop of the main video stream, stored as its lossless crop params (see CropOverlay)
   // editing is tied to the file it started on, so opening another file ends it
@@ -1116,6 +1121,8 @@ function App() {
   const closeExportConfirm = useCallback(() => setExportConfirmOpen(false), []);
 
   const willMerge = segmentsToExport.length > 1 && autoMerge;
+  // The eye controls the composite. Lossless exports always keep the two sources separate.
+  const pairedPath = !warudo.failed && getRealVideoStreams(mainCopiedStreams).length > 0 ? warudo.layer?.path : undefined;
 
   const onExportConfirm = useCallback(async () => {
     invariant(filePath != null && outputDir != null);
@@ -1198,6 +1205,7 @@ function App() {
       });
 
       let mergedOutFilePath: string | undefined;
+      let mergeSkipped = false;
 
       if (willMerge) {
         console.log('cutMergedFileTemplateOrDefault', cutMergedFileTemplateOrDefault);
@@ -1217,6 +1225,7 @@ function App() {
         const [fileName] = fileNames;
         invariant(fileName != null);
         mergedOutFilePath = getOutPath({ customOutDir, filePath, fileName });
+        mergeSkipped = !!pairedPath && !enableOverwriteOutput && await mainApi.pathExists(mergedOutFilePath);
 
         await concatCutSegments({
           customOutDir,
@@ -1230,11 +1239,32 @@ function App() {
           preserveMetadataOnMerge,
           mergedOutFilePath,
         });
-
-        // don't delete existing files that were not created by losslesscut now (due to overwrite disabled) https://github.com/mifi/lossless-cut/issues/2436
-        const createdOutFiles = outFiles.flatMap((f) => (f.created ? [f.path] : []));
-        if (autoDeleteMergedSegments) await tryDeleteFiles(createdOutFiles);
       }
+
+      const companionPaths: string[] = [];
+      if (pairedPath != null) {
+        setWorking({ text: t('Cutting Warudo') });
+        setProgress(0);
+        // Measure the actual gameplay segments before deleting temporary merge inputs.
+        const ranges = getGuaranteedSegments(segmentsToExport, fileDuration);
+        const measured: WarudoCutRange[] = [];
+        for (const [index, { path }] of outFiles.entries()) {
+          const { start, end } = ranges[index]!;
+          // eslint-disable-next-line no-await-in-loop
+          const duration = await getDuration(path);
+          invariant(duration != null && duration > 0);
+          measured.push({ start, end, duration });
+        }
+        const outputs = willMerge && autoDeleteMergedSegments ? [] : outFiles.flatMap((file, i) => (file.created ? [{ path: file.path, ranges: [measured[i]!] }] : []));
+        if (mergedOutFilePath && !mergeSkipped) outputs.push({ path: mergedOutFilePath, ranges: measured });
+        const saved = await exportWarudoCuts({ path: pairedPath, outputs, keyframeCut: keyframeCut && !isEncoding, outputPlaybackRate, enableOverwriteOutput, onProgress: setProgress });
+        companionPaths.push(...saved);
+        if (saved.length > 0) notices.add(t('Matching transparent Warudo clips saved beside the video.'));
+        if (saved.length < outputs.length) warnings.add(t('Existing Warudo clips were skipped.'));
+      }
+
+      // Only remove temporary segments created by this export.
+      if (willMerge && autoDeleteMergedSegments) await tryDeleteFiles(outFiles.flatMap((f) => (f.created ? [f.path] : [])));
 
       if (!enableOverwriteOutput) warnings.add(i18n.t('Overwrite output setting is disabled and some files might have been skipped.'));
 
@@ -1282,7 +1312,7 @@ function App() {
       setExportCount((c) => c + 1);
       setCurrentFileExportCount((c) => c + 1);
 
-      emitEvent({ eventName: 'export-complete', paths: exportedPaths });
+      emitEvent({ eventName: 'export-complete', paths: [...exportedPaths, ...companionPaths] });
     } catch (err) {
       emitEvent({ eventName: 'export-complete' });
 
@@ -1319,7 +1349,7 @@ function App() {
       setWorking(undefined);
       setProgress(undefined);
     }
-  }, [filePath, numStreamsToCopy, haveInvalidSegs, workingRef, setWorking, segmentsToChaptersOnly, cutFileTemplateOrDefault, generateCutFileNames, cutMultiple, outputDir, customOutDir, fileFormat, fileDuration, isRotationSet, effectiveRotation, copyFileStreams, allFilesMeta, keyframeCut, segmentsToExport, shortestFlag, ffmpegExperimental, preserveMetadata, preserveMetadataOnMerge, preserveMovData, preserveChapters, movFastStart, avoidNegativeTs, paramsByFile, detectedFps, willMerge, enableOverwriteOutput, exportConfirmEnabled, mainFileFormat, mainStreams, exportExtraStreams, areWeCutting, simpleMode, prefersReducedMotion, cleanupChoices, hideAllNotifications, segmentsOrInverse.selected, t, cutMergedFileTemplateOrDefault, segmentsToChapters, invertCutSegments, generateCutMergedFileNames, concatCutSegments, autoDeleteMergedSegments, tryDeleteFiles, nonCopiedExtraStreams, extractStreams, askForCleanupChoices, cleanupFiles, showOsNotification, openCutFinishedDialog, handleExportFailed, deleteOriginalAfterExport]);
+  }, [pairedPath, isEncoding, outputPlaybackRate, filePath, numStreamsToCopy, haveInvalidSegs, workingRef, setWorking, segmentsToChaptersOnly, cutFileTemplateOrDefault, generateCutFileNames, cutMultiple, outputDir, customOutDir, fileFormat, fileDuration, isRotationSet, effectiveRotation, copyFileStreams, allFilesMeta, keyframeCut, segmentsToExport, shortestFlag, ffmpegExperimental, preserveMetadata, preserveMetadataOnMerge, preserveMovData, preserveChapters, movFastStart, avoidNegativeTs, paramsByFile, detectedFps, willMerge, enableOverwriteOutput, exportConfirmEnabled, mainFileFormat, mainStreams, exportExtraStreams, areWeCutting, simpleMode, prefersReducedMotion, cleanupChoices, hideAllNotifications, segmentsOrInverse.selected, t, cutMergedFileTemplateOrDefault, segmentsToChapters, invertCutSegments, generateCutMergedFileNames, concatCutSegments, autoDeleteMergedSegments, tryDeleteFiles, nonCopiedExtraStreams, extractStreams, askForCleanupChoices, cleanupFiles, showOsNotification, openCutFinishedDialog, handleExportFailed, deleteOriginalAfterExport]);
 
   const onExportPress = useCallback(async () => {
     if (!filePath) return;
@@ -1365,13 +1395,14 @@ function App() {
     return {
       filePath,
       videoStream: videoStream && { index: videoStream.index },
+      warudo: videoStream && warudo.visible && !warudo.failed ? warudo.layer : undefined,
       crop: cropAllowed && videoStream?.index === mainVideoStream?.index && isCropActive(mainVideoCrop) ? mainVideoCrop : undefined,
       audioStreams: enabledAudioStreams.map(({ index }) => ({ index })),
       leftToBothAudioStreamIndex,
       rotation: isRotationSet ? effectiveRotation : undefined,
       ffmpegHwaccel,
     };
-  }, [cropAllowed, effectiveRotation, ffmpegHwaccel, filePath, isRotationSet, leftToBothAudioStreamIndex, mainCopiedStreams, mainVideoCrop, mainVideoStream?.index]);
+  }, [cropAllowed, effectiveRotation, ffmpegHwaccel, filePath, isRotationSet, leftToBothAudioStreamIndex, mainCopiedStreams, mainVideoCrop, mainVideoStream?.index, warudo.visible, warudo.failed, warudo.layer]);
 
   const onDiscordExportConfirm = useCallback(async () => {
     invariant(filePath != null && outputDir != null);
@@ -2792,6 +2823,10 @@ function App() {
                       {filePath != null && compatPlayerEnabled && <MediaSourcePlayer rotate={effectiveRotation} filePath={filePath} videoStream={activeVideoStream} audioStreams={activeAudioStreams} masterVideoRef={videoRef} mediaSourceQuality={mediaSourceQuality} ffmpegHwaccel={ffmpegHwaccel} leftToBothAudioStreamIndex={leftToBothAudioStreamIndex} nativeVideoPreview={nativeVideoPreview} onReady={onPreviewReady} />}
                     </div>
 
+                    {isFileOpened && hasVideo && !bigWaveformEnabled && warudo.layer && (
+                      <WarudoOverlay key={warudo.layer.path} controls={warudo} videoRef={videoRef} editingCrop={cropEditing} />
+                    )}
+
                     {isFileOpened && hasVideo && !bigWaveformEnabled && cropAllowed && (
                       <CropOverlay videoWidth={mainVideoStream.width!} videoHeight={mainVideoStream.height!} crop={mainVideoCrop} editing={cropEditing} onChange={setMainVideoCrop} onDone={toggleCropEditing} />
                     )}
@@ -2997,7 +3032,7 @@ function App() {
 
                 {/* Dialogs */}
 
-                <ExportConfirm areWeCutting={areWeCutting} segmentsOrInverse={segmentsOrInverse} segmentsToExport={segmentsToExport} willMerge={willMerge} visible={exportConfirmOpen} onClosePress={closeExportConfirm} onExportConfirm={onExportConfirm} renderOutFmt={renderOutFmt} outputDir={outputDir} numStreamsTotal={numStreamsTotal} numStreamsToCopy={numStreamsToCopy} onShowStreamsSelectorClick={handleShowStreamsSelectorClick} outFormat={fileFormat} cutFileTemplate={cutFileTemplateOrDefault} cutMergedFileTemplate={cutMergedFileTemplateOrDefault} generateCutFileNames={generateCutFileNames} generateCutMergedFileNames={generateCutMergedFileNames} currentSegIndexSafe={currentSegIndexSafe} mainCopiedThumbnailStreams={mainCopiedThumbnailStreams} needSmartCut={needSmartCut} isEncoding={isEncoding} encBitrate={encBitrate} setEncBitrate={setEncBitrate} toggleSettings={toggleSettings} outputPlaybackRate={outputPlaybackRate} lossyMode={lossyMode} neighbouringKeyFrames={neighbouringKeyFrames} findNearestKeyFrameTime={findNearestKeyFrameTime} />
+                <ExportConfirm pairedWarudo={pairedPath != null} areWeCutting={areWeCutting} segmentsOrInverse={segmentsOrInverse} segmentsToExport={segmentsToExport} willMerge={willMerge} visible={exportConfirmOpen} onClosePress={closeExportConfirm} onExportConfirm={onExportConfirm} renderOutFmt={renderOutFmt} outputDir={outputDir} numStreamsTotal={numStreamsTotal} numStreamsToCopy={numStreamsToCopy} onShowStreamsSelectorClick={handleShowStreamsSelectorClick} outFormat={fileFormat} cutFileTemplate={cutFileTemplateOrDefault} cutMergedFileTemplate={cutMergedFileTemplateOrDefault} generateCutFileNames={generateCutFileNames} generateCutMergedFileNames={generateCutMergedFileNames} currentSegIndexSafe={currentSegIndexSafe} mainCopiedThumbnailStreams={mainCopiedThumbnailStreams} needSmartCut={needSmartCut} isEncoding={isEncoding} encBitrate={encBitrate} setEncBitrate={setEncBitrate} toggleSettings={toggleSettings} outputPlaybackRate={outputPlaybackRate} lossyMode={lossyMode} neighbouringKeyFrames={neighbouringKeyFrames} findNearestKeyFrameTime={findNearestKeyFrameTime} />
 
                 <DiscordExportDialog open={discordExportOpen} onOpenChange={setDiscordExportOpen} outputs={discordOutputs} encodeParams={discordEncodeParams} onExport={onDiscordExportConfirm} />
 

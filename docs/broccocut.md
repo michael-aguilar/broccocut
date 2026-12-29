@@ -17,6 +17,17 @@ This fork carries the playback changes originally tested in a local LosslessCut 
 
 These changes affect preview playback only. Source recordings and lossless export behavior are unchanged, including separate audio tracks in exported clips.
 
+## Warudo clips from Broccoreplay
+
+Open the ShadowPlay MP4. Broccocut looks next to it for a transparent MOV with the same stem and the suffix ` - Brocco.mov`. For example, `Game.09.DVR.mp4` pairs with `Game.09.DVR - Brocco.mov`. Manual recordings and renamed pairs also work. For NVIDIA recording names, Cut watches for the MOV if Replay is still saving it.
+
+- The avatar follows the game's playback clock, including seeks, pause and speed changes. Preview audio comes from the selected game tracks. The MOV's sync audio stays muted.
+- Pausing or finishing a seek while paused shows the original MOV frame at full resolution. During playback the preview adapts to the overlay's screen size, display scaling, playback speed and decoding time. Neither export mode uses the preview frames.
+- Drag the avatar to move it. Hover to reveal the corner handles and drag one to resize. Broccocut remembers one position, size and visibility setting for all clips, including after restart. The position and size are relative to the video. The reset arrow restores the default placement for all clips. No clip paths are stored in the overlay preference.
+- The **Warudo** eye button switches the avatar on or off for playback and **Discord**. Discord keeps the existing save location, file size estimate and selected audio mix. The enabled avatar is composited before cropping and downscaling.
+- **Export** cuts the gameplay and matching MOV separately, even when the eye is off. The MOV keeps transparent ProRes frames and carries the exported gameplay audio tracks for sync. Merged gameplay cuts get a matching merged MOV. Lossless keyframe cuts can include earlier frames, so the companion follows the measured length of the actual game cut. Cuts can differ by a frame at the boundary.
+- Opening a clip creates no composite file. Original videos remain separate. Clips without a matching MOV use the usual playback and export paths.
+
 ## Source map
 
 | File | Custom behavior |
@@ -26,6 +37,9 @@ These changes affect preview playback only. Source recordings and lossless expor
 | `src/renderer/src/MediaSourcePlayer.tsx` | Audio-only preview, synchronization, seeking, cancellation |
 | `src/main/ffmpeg.ts` | Preview channel mapping and short audio-only MP4 fragments |
 | `src/main/configStore.ts` | Update-check default |
+| `src/main/warudoPreview.ts`, `src/renderer/src/warudoPlayer.ts` | On-demand transparent preview and playhead synchronization |
+| `src/renderer/src/hooks/useWarudo.ts`, `src/renderer/src/components/WarudoOverlay.tsx` | File matching, visibility, positioning and resizing |
+| `src/renderer/src/warudoExport.ts`, `src/renderer/src/discordExport.ts` | Paired stream-copy cuts and optional Discord composite |
 
 ## Windows development
 

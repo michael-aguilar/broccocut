@@ -201,6 +201,8 @@ export default function useUserSettingsRoot() {
   useEffect(() => safeSetConfig({ ffmpegHwaccel }), [ffmpegHwaccel]);
   const [discordExport, setDiscordExport] = useState(safeGetConfigInitial('discordExport'));
   useEffect(() => safeSetConfig({ discordExport }), [discordExport]);
+  const [warudoOverlay, setWarudoOverlay] = useState(safeGetConfigInitial('warudoOverlay'));
+  useEffect(() => safeSetConfig({ warudoOverlay }), [warudoOverlay]);
 
 
   const resetKeyBindings = useCallback(() => {
@@ -322,6 +324,7 @@ export default function useUserSettingsRoot() {
     reducedMotion,
     ffmpegHwaccel,
     discordExport,
+    warudoOverlay,
   };
 
   return {
@@ -407,6 +410,7 @@ export default function useUserSettingsRoot() {
     setReducedMotion,
     setFfmpegHwaccel,
     setDiscordExport,
+    setWarudoOverlay,
   };
 }
 

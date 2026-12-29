@@ -5,6 +5,7 @@ import sum from 'lodash/sum';
 import type { FFprobeStream } from '../../common/ffprobe';
 import type { DiscordExportSettings, FfmpegHwAccel } from '../../common/types';
 import type { BsfCropParams } from './types';
+import { avatarFps, type WarudoLayer } from './util/warudo';
 import { formatFfmpegNumber, getHwaccelArgs } from '../../common/util';
 import { runFfmpeg, runFfmpegWithProgress } from './ffmpeg';
 import { maybeMkDeepOutDir } from './hooks/useFfmpegOperations';
@@ -44,6 +45,7 @@ export interface DiscordEncodeParams {
   rotation: number | undefined,
   /** Pixels to remove from each edge, as set with the crop tool. Only applied to unrotated video. */
   crop?: BsfCropParams | undefined,
+  warudo?: WarudoLayer | undefined,
   ffmpegHwaccel: FfmpegHwAccel,
   settings: Pick<DiscordExportSettings, 'quality' | 'resolution'>,
 }
@@ -62,7 +64,25 @@ function getCropFilter(crop: BsfCropParams | undefined, rotation: number | undef
   return `crop=w=iw-${left + right}:h=ih-${top + bottom}:x=${left}:y=${top}`;
 }
 
-export function getDiscordFfmpegArgs({ filePath, videoStream, audioStreams, leftToBothAudioStreamIndex, rotation, crop, ffmpegHwaccel, settings, ranges, outputArgs }: DiscordEncodeParams & {
+// Start on the avatar frame already visible at the cut. A seek directly to a
+// 60 fps gameplay frame can skip the first half of a 30 fps avatar frame.
+const warudoStart = (start: number) => Math.floor(start * avatarFps + 1e-6) / avatarFps;
+
+function getWarudoFilter(layer: WarudoLayer, start: number) {
+  const width = Math.max(1, Math.round(layer.width * layer.videoWidth));
+  const height = Math.max(1, Math.round(layer.height * layer.videoHeight));
+  return [
+    // Match the bottom-aligned preview geometry, using the full-resolution MOV.
+    `fps=${avatarFps}`,
+    `scale=${width}:${height}:force_original_aspect_ratio=decrease:reset_sar=1:flags=bicubic`,
+    'format=rgba',
+    `pad=${width}:${height}:(ow-iw)/2:oh-ih:color=black@0`,
+    'settb=AVTB',
+    `setpts=PTS-STARTPTS-${formatFfmpegNumber(Math.max(0, start - warudoStart(start)))}/TB`,
+  ].join(',');
+}
+
+export function getDiscordFfmpegArgs({ filePath, videoStream, audioStreams, leftToBothAudioStreamIndex, rotation, crop, warudo, ffmpegHwaccel, settings, ranges, outputArgs }: DiscordEncodeParams & {
   ranges: DiscordRange[],
   outputArgs: string[],
 }) {
@@ -78,13 +98,52 @@ export function getDiscordFfmpegArgs({ filePath, videoStream, audioStreams, left
     '-t', formatFfmpegNumber(end - start),
     '-i', filePath,
   ]);
+  // Keep the game's original input indices for every audio track, including
+  // the mono-to-stereo path. The companion's sync audio is never decoded.
+  if (hasVideo && warudo != null) {
+    ranges.forEach(({ start, end }) => {
+      const seek = warudoStart(start);
+      inputArgs.push(
+        '-ss',
+        formatFfmpegNumber(seek),
+        '-t',
+        formatFfmpegNumber(end - seek + (1 / avatarFps)),
+        '-threads',
+        '2',
+        '-an',
+        '-sn',
+        '-dn',
+        '-protocol_whitelist',
+        'file',
+        '-f',
+        'mov',
+        '-i',
+        warudo.path,
+      );
+    });
+  }
 
   const filters: string[] = [];
   const concatInputs: string[] = [];
   const cropFilter = getCropFilter(crop, rotation);
-  ranges.forEach((_range, i) => {
+  ranges.forEach(({ start, end }, i) => {
     if (hasVideo) {
-      filters.push(`[${i}:${videoStream.index}]${cropFilter != null ? `${cropFilter},` : ''}${getScaleFilter(shortSide)},format=yuv420p,setsar=1[v${i}]`);
+      let video = `[${i}:${videoStream.index}]`;
+      if (warudo != null) {
+        // Coordinates refer to the full, autorotated frame. Crop the finished
+        // composite so the crop edges clip the avatar just like the picture.
+        const x = Math.round(warudo.x * warudo.videoWidth);
+        const y = Math.round(warudo.y * warudo.videoHeight);
+        // Gaps in variable-rate footage would freeze the avatar too. Keep the
+        // source cadence (at least the avatar FPS) and bound each cut before concat.
+        filters.push(
+          `${video}fps='max(${avatarFps},source_fps)':start_time=0,trim=duration=${formatFfmpegNumber(end - start)}[game${i}]`,
+          `[${ranges.length + i}:v:0]${getWarudoFilter(warudo, start)}[avatar${i}]`,
+          `[game${i}][avatar${i}]overlay=x=${x}:y=${y}:format=yuv444:alpha=straight:eof_action=pass:repeatlast=0[mixed${i}]`,
+        );
+        video = `[mixed${i}]`;
+      }
+      filters.push(`${video}${cropFilter != null ? `${cropFilter},` : ''}${getScaleFilter(shortSide)},format=yuv420p,setsar=1[v${i}]`);
       concatInputs.push(`[v${i}]`);
     }
     if (hasAudio) {

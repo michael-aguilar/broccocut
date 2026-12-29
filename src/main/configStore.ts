@@ -175,6 +175,7 @@ const defaults: Config = {
   reducedMotion: 'user',
   ffmpegHwaccel: 'none',
   discordExport: { quality: 'balanced', resolution: '720p', sizeLimitMb: 50 },
+  warudoOverlay: { visible: true, placement: null },
 };
 
 const configFileName = 'config.json'; // note: this is also hard-coded inside electron-store
